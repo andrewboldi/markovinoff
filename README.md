@@ -29,11 +29,6 @@ uvx --from git+https://github.com/andrewboldi/markovinoff markovinoff
 Paste a YouTube link or drop in a video. Everything runs on your machine; nothing is uploaded anywhere. Videos up to
 10 minutes work; a 3-minute video takes about a minute or two.
 
-## The hosted page
-
-The same page runs on a free Hugging Face Space. YouTube refuses downloads from cloud servers, so there you upload
-a video file instead of pasting a link.
-
 ## Details
 
 - Python 3.10+, with ffmpeg, yt-dlp and Deno coming from PyPI, so there is nothing else to install.
