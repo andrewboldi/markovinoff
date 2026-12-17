@@ -25,6 +25,7 @@
   --serif: "Markovinoff Arrows", "Markovinoff Serif", "Palatino Linotype", Palatino, "Book Antiqua", "TeX Gyre Pagella", "URW Palladio L",
            P052, Georgia, serif;
   --ease: cubic-bezier(.22, .61, .36, 1);
+  --radius: 16px;  /* the video frame's corners; app.js reads it for the opening and closing */
 }
 
 * { box-sizing: border-box; }
@@ -107,7 +108,7 @@ body.away #rule, body.away #enter, body.landing #rule { opacity: 0; transition: 
 #frame {
   position: absolute;
   background: var(--frame);
-  border-radius: 5px;
+  border-radius: var(--radius);
   overflow: hidden;
   visibility: hidden;
   transition: box-shadow 700ms var(--ease);
@@ -117,6 +118,7 @@ body.away #rule, body.away #enter, body.landing #rule { opacity: 0; transition: 
 #video {
   position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: contain; background: #000;
+  border-radius: inherit;  /* Safari does not always clip a playing video to its parent's corners */
   opacity: 0; transition: opacity 400ms var(--ease);
   cursor: pointer; pointer-events: none;
 }
@@ -188,6 +190,7 @@ body.away #rule, body.away #enter, body.landing #rule { opacity: 0; transition: 
 body.dragging:not(.away) #drop { opacity: 1; }
 
 @media (max-width: 520px) {
+  :root { --radius: 12px; }
   #url { font-size: 1.12rem; }
   .sub { font-size: 1rem; margin-bottom: 2.6rem; }
 }

@@ -136,6 +136,9 @@ function insetOf(r, f) {
   return `inset(${v.map((x) => `${Math.max(0, x).toFixed(1)}px`).join(" ")} round 1px)`;
 }
 
+/** The frame at rest, as a clip-path: the opening ends, and the closing starts, on the frame's own corners. */
+const wholeFrame = () => `inset(0px 0px 0px 0px round ${getComputedStyle(frame).borderTopLeftRadius})`;
+
 function ruleBox(dy = 0) {
   const r = rule.getBoundingClientRect();
   return { top: r.top + dy, bottom: r.bottom + dy, left: r.left, right: r.right };
@@ -164,7 +167,7 @@ function openStage(my, instant = false) {
       { clipPath: insetOf(r, g.frame), easing: "cubic-bezier(.45,0,.55,1)" },
       { clipPath: insetOf({ ...r, top: r.top - lift, bottom: r.bottom - lift }, g.frame), offset: 0.3,
         easing: "cubic-bezier(.7,0,.2,1)" },
-      { clipPath: "inset(0px 0px 0px 0px round 5px)" },
+      { clipPath: wholeFrame() },
     ], { duration: ms }).finished;
     frame.animate([{ backgroundColor: seed }, { backgroundColor: seed, offset: 0.3 },
                    { backgroundColor: PANEL, offset: 0.5 }, { backgroundColor: PANEL }], { duration: ms });
@@ -206,7 +209,7 @@ function goHome() {
     frame.getAnimations().forEach((a) => a.cancel());
     body.classList.add("landing");
     frame.animate([
-      { clipPath: "inset(0px 0px 0px 0px round 5px)", easing: "cubic-bezier(.6,0,.3,1)" },
+      { clipPath: wholeFrame(), easing: "cubic-bezier(.6,0,.3,1)" },
       { clipPath: insetOf(r, { left: f.left, top: f.top, width: f.width, height: f.height }) },
     ], { duration: 800, fill: "forwards" }).finished.then(finish, finish);
     frame.animate([{ backgroundColor: PANEL }, { backgroundColor: PANEL, offset: 0.55 },
