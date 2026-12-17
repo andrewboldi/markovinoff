@@ -1,3 +1,4 @@
+import os
 import socket
 import time
 
@@ -161,3 +162,21 @@ def test_leaving_a_finished_job_keeps_its_result(client, piece_video):
     assert client.delete(f"/api/jobs/{jid}").status_code == 200
     assert client.get(f"/api/jobs/{jid}/video").status_code == 200
     assert client.delete("/api/jobs/nope").status_code == 404
+
+
+@pytest.mark.skipif(os.name != "posix", reason="TIME_WAIT reuse is the POSIX meaning of SO_REUSEADDR")
+def test_restarting_soon_after_keeps_the_same_port():
+    """A server just stopped leaves its connections in TIME_WAIT for a minute; uvicorn binds through that, so the
+    port check must too, or a quick restart lands on a random port."""
+    lst = socket.socket()
+    lst.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    lst.bind(("127.0.0.1", 0))
+    lst.listen()
+    port = lst.getsockname()[1]
+    cli = socket.create_connection(("127.0.0.1", port))
+    conn, _ = lst.accept()
+    conn.close()  # the server side closes first, so its end waits in TIME_WAIT
+    time.sleep(0.05)
+    cli.close()
+    lst.close()
+    assert appmod.free_port("127.0.0.1", port) == port

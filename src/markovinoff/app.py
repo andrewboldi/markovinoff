@@ -104,6 +104,8 @@ def create_app(root: Path, youtube: bool = True) -> FastAPI:
 def free_port(host: str, preferred: int) -> int:
     for port in (preferred, 0):
         with socket.socket() as s:
+            if os.name == "posix":  # as uvicorn binds: through a just-stopped server's TIME_WAIT, never onto a listener
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind((host, port))
                 return s.getsockname()[1]
