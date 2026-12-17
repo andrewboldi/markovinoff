@@ -17,6 +17,15 @@ It is the video textures idea (Schödl, Szeliski, Salesin & Essa, SIGGRAPH 2000)
 The page draws the original performance as a timeline under the video. Each arc is a jump. The bright arc is the
 next one, and its arrow shows where it lands.
 
+## Try it in your browser
+
+**[andrewboldi.github.io/markovinoff](https://andrewboldi.github.io/markovinoff/)**
+
+Drop in a video file. The analysis runs in the page, so the video never leaves your computer, and the page plays the
+new version live, jumping as it goes. This version listens to the sound only (the command below also compares a
+little of the picture), takes files but not YouTube links, and has no download button. For those, run it on your
+own computer.
+
 ## Run it on your own computer
 
 You need [uv](https://docs.astral.sh/uv/) and git. Then one command opens the page in your browser (the first
@@ -33,6 +42,8 @@ Paste a YouTube link or drop in a video. Everything runs on your machine; nothin
 
 - Python 3.10+, with ffmpeg, yt-dlp and Deno coming from PyPI, so there is nothing else to install.
 - `markovinoff --port 8000 --no-browser` serves the page without opening a browser.
+- The in-browser version's engine (`src/markovinoff/static/engine`) follows the Python one step for step. `pytest`
+  runs it with Deno and checks its onsets, attack times, mel filters and costs against librosa and the Python engine.
 - The video you give it and the working files are deleted as soon as the new version is made, and the new version
   an hour later. Leaving the page partway stops the job.
 

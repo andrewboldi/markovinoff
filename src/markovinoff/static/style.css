@@ -89,7 +89,7 @@ h1 {
 #msg.on { opacity: 1; transform: none; }
 .note { color: var(--muted); font-size: .86rem; margin: 1.4rem 0 0; max-width: 36em; line-height: 1.6; }
 .note span { display: block; }
-.note code { display: inline-block; margin-top: .55em; max-width: 100%; overflow-x: auto; white-space: nowrap; }
+.note code { display: inline-block; margin-top: .55em; max-width: 100%; overflow-wrap: anywhere; }  /* wraps at its spaces; a copy is one line */
 footer { position: absolute; bottom: 3.2vh; left: 0; right: 0; font-size: .86rem; }
 footer a { color: var(--muted); text-decoration: none; border-bottom: 1px solid transparent; transition: color 200ms, border-color 200ms; }
 footer a:hover { color: var(--ink); border-bottom-color: var(--rule); }
@@ -115,14 +115,14 @@ body.away #rule, body.away #enter, body.landing #rule { opacity: 0; transition: 
 }
 #frame.lifted { box-shadow: 0 30px 80px -40px rgba(60, 45, 20, .35); }
 #frame.morph { transition: left 700ms var(--ease), top 700ms var(--ease), width 700ms var(--ease), height 700ms var(--ease); }
-#video {
+.vid {
   position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: contain; background: #000;
   border-radius: inherit;  /* Safari does not always clip a playing video to its parent's corners */
   opacity: 0; transition: opacity 400ms var(--ease);
   cursor: pointer; pointer-events: none;
 }
-#frame.showing #video { opacity: 1; transition-duration: 900ms; pointer-events: auto; }
+#frame.showing .vid { opacity: 1; transition-duration: 900ms; pointer-events: auto; }
 #wait, #oops {
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -151,7 +151,7 @@ body.away #rule, body.away #enter, body.landing #rule { opacity: 0; transition: 
 #retry { font-size: 1rem; color: var(--ink); border-bottom-color: var(--rule); }
 #retry:hover, #back:hover { color: var(--ink); border-bottom-color: var(--rule); }
 #play {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3;
   width: 78px; height: 78px; border-radius: 50%;
   border: 0; background: rgba(246, 241, 231, .88); color: var(--ink);
   font-size: 1.7rem; padding-left: 6px; cursor: pointer;

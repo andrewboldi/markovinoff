@@ -35,7 +35,8 @@
       <p id="why"></p>
       <button id="retry" type="button">try another video</button>
     </div>
-    <video id="video" playsinline preload="auto"></video>
+    <video id="video" class="vid" playsinline preload="auto"></video>
+    <video id="video2" class="vid" playsinline preload="auto" muted hidden></video>
     <button id="play" type="button" aria-label="Play" hidden>&#9654;</button>
   </div>
   <canvas id="band" aria-label="The original performance's timeline, with every jump as an arc"></canvas>
@@ -47,6 +48,6 @@
 </section>
 
 <div id="drop" aria-hidden="true">drop the video anywhere</div>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

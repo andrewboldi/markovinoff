@@ -1,3 +1,4 @@
+import json
 import os
 import socket
 import time
@@ -162,6 +163,19 @@ def test_leaving_a_finished_job_keeps_its_result(client, piece_video):
     assert client.delete(f"/api/jobs/{jid}").status_code == 200
     assert client.get(f"/api/jobs/{jid}/video").status_code == 200
     assert client.delete("/api/jobs/nope").status_code == 404
+
+
+def test_the_local_server_tells_the_page_it_is_the_server(client):
+    r = client.get("/config.js")
+    assert r.status_code == 200 and "javascript" in r.headers["content-type"]
+    assert 'export const MODE = "server";' in r.text
+    assert f"export const COMMAND = {json.dumps(appmod.COMMAND)};" in r.text
+
+
+def test_the_static_page_alone_is_the_browser_version_with_the_same_command():
+    js = (appmod.STATIC / "config.js").read_text()
+    assert 'export const MODE = "browser";' in js
+    assert f"export const COMMAND = {json.dumps(appmod.COMMAND)};" in js
 
 
 @pytest.mark.skipif(os.name != "posix", reason="TIME_WAIT reuse is the POSIX meaning of SO_REUSEADDR")

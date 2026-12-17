@@ -1,9 +1,15 @@
 /* Markovinoff's page: paste a link or drop a file, wait (gently), then watch the new version with its band:
-   the original's timeline, every jump as an arc, the next jump bright, and a playhead on the original. */
-"use strict";
+   the original's timeline, every jump as an arc, the next jump bright, and a playhead on the original.
+   As plain files (config.js says "browser") the page does the work itself: the engine runs in a worker and the
+   live player plays the jumps from the file; served by the local command, the server does it and sends a video. */
+import { COMMAND, MODE } from "./config.js";
+import { toMono } from "./engine/dsp.js";
+import { Player } from "./player.js";
+
+const BROWSER = MODE === "browser";
 
 const $ = (s) => document.querySelector(s);
-const body = document.body, stage = $("#stage"), frame = $("#frame"), video = $("#video");
+const body = document.body, stage = $("#stage"), frame = $("#frame"), video = $("#video"), video2 = $("#video2");
 const form = $("#form"), urlIn = $("#url"), fileIn = $("#file"), rule = $("#rule"), msg = $("#msg"), note = $("#note");
 const what = $("#what"), etaEl = $("#eta"), fill = $("#fill"), why = $("#why");
 const band = $("#band"), facts = $("#facts"), playBtn = $("#play"), dl = $("#download");
@@ -52,6 +58,8 @@ const nextJump = (jumps, t) => jumps.findIndex((j) => j.t_out > t);
 
 let run = 0;      // bumps on every new visit to the stage, so callbacks from an older one stop
 let job = null;   // { id, plan, done }
+let live = null;  // in the browser: { worker, player, url }
+let actx = null;  // in the browser: one AudioContext for the page's life
 let aspect = 16 / 9;
 
 /* ------------------------------------------------------------------ the waiting indicator */
@@ -186,6 +194,10 @@ function goHome() {
   ind.on = false;
   if (left && left.id && !left.done) fetch(`api/jobs/${left.id}`, { method: "DELETE", keepalive: true }).catch(() => {});
   job = null;
+  const was = live;
+  live = null;
+  if (was && was.worker) was.worker.terminate();
+  if (was && was.player) was.player.close();
   video.pause();
   stage.classList.remove("playing", "ready");
   playBtn.hidden = true;
@@ -196,8 +208,9 @@ function goHome() {
     body.classList.remove("landing");
     frame.style.visibility = "hidden";
     stage.hidden = true;
-    video.removeAttribute("src");
-    video.load();
+    for (const v of [video, video2]) { v.removeAttribute("src"); v.load(); v.style.zIndex = ""; }
+    video2.hidden = true;
+    if (was && was.url) URL.revokeObjectURL(was.url);
   };
   if (reduce || stage.hidden) {
     body.classList.remove("away");
@@ -235,6 +248,7 @@ async function begin(src) {
   job = { id: null, plan: null, done: false };
   openStage(my);
   indicatorStart();
+  if (BROWSER) return listen(src.file, src.duration, my);
   swap(what, src.file ? "sending the video" : "starting");
   let id;
   try {
@@ -353,8 +367,20 @@ async function reveal(id, my) {
     if (my === run) fail("The new version didn't load. Try again?");
     return;
   }
+  if (!(await present(plan, my))) return;
+  dl.href = video.src;
+  dl.hidden = false;
+  try {
+    await video.play();
+  } catch {
+    playBtn.hidden = false;  // the browser wants a click before sound
+  }
+}
+
+/** The line finishes, the frame takes the video's shape, and the video fades in over its band. */
+async function present(plan, my) {
   await sleep(650);  // let the line finish
-  if (my !== run) return;
+  if (my !== run) return false;
   ind.on = false;
   const a = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
   const reshape = Math.abs(a - aspect) > 0.02;  // the frame takes the video's shape first
@@ -363,19 +389,83 @@ async function reveal(id, my) {
   frame.classList.add("morph");
   lay(aspect);
   facts.textContent = factsText(plan);
-  dl.href = video.src;
-  dl.hidden = false;
   await sleep(reduce ? 50 : reshape ? 750 : 350);
-  if (my !== run) return;
+  if (my !== run) return false;
   frame.classList.remove("morph");
   frame.classList.add("showing");
   stage.classList.add("playing");
   bandLoop(my);
+  return true;
+}
+
+/* ------------------------------------------------------------------ in the browser */
+
+/** The page's AudioContext. Made on the first video; until the page has had a click it may be held (suspended). */
+function audio() {
+  if (!actx) actx = new AudioContext({ latencyHint: "playback" });
+  return actx;
+}
+
+const LOST = "Something went wrong while listening to this one. Try another video?";
+
+/** Decode the sound, hand it to the engine in a worker, and show the result when it comes back. */
+async function listen(file, duration, my) {
+  swap(what, "reading the video");
+  if (duration) setEta(0.04 * duration + 2);
+  let buffer;
   try {
-    await video.play();
+    const bytes = await file.arrayBuffer();
+    if (my !== run) return;
+    buffer = await audio().decodeAudioData(bytes);
   } catch {
-    playBtn.hidden = false;  // the browser wants a click before sound
+    if (my === run) fail("This video has no sound, or sound this browser can't decode.");
+    return;
   }
+  if (my !== run) return;
+  const total = Math.min(buffer.duration, duration || Infinity);
+  const mono = toMono(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)));
+  const worker = new Worker(new URL("./engine/worker.js", import.meta.url), { type: "module" });
+  const t0 = performance.now();
+  live = { worker, player: null, url: null };
+  worker.onmessage = ({ data }) => {
+    if (my !== run) return;
+    if (data.type === "progress") {
+      swap(what, data.label);
+      const s = (performance.now() - t0) / 1000;
+      if (data.f > 0.04 && s > 0.5) setEta((s * (1 - data.f)) / data.f);
+      return;
+    }
+    worker.terminate();
+    live.worker = null;
+    if (data.type === "done") return revealHere(file, buffer, data.plan, my);
+    if (data.detail) console.error(data.detail);
+    fail(data.message || LOST);
+  };
+  worker.onerror = (e) => {
+    if (my !== run) return;
+    console.error(e.message);
+    fail(LOST);
+  };
+  worker.postMessage({ mono, rate: buffer.sampleRate, total }, [mono.buffer]);
+}
+
+async function revealHere(file, buffer, plan, my) {
+  job.done = true;
+  job.plan = plan;
+  ind.done = true;
+  swap(what, "ready");
+  live.url = URL.createObjectURL(file);
+  video2.hidden = false;
+  const ready = [loaded(video), loaded(video2)];
+  video.src = video2.src = live.url;
+  if (!(await Promise.all(ready)).every(Boolean)) {
+    if (my === run) fail("The video didn't load. Try again?");
+    return;
+  }
+  if (!(await present(plan, my))) return;
+  live.player = new Player(audio(), buffer, [video, video2], plan, () => { playBtn.hidden = false; });
+  live.player.start();
+  setTimeout(() => { if (my === run && audio().state !== "running") playBtn.hidden = false; }, 500);  // needs a click
 }
 
 function fail(text) {
@@ -401,7 +491,7 @@ function resume(id) {
 function bandLoop(my) {
   const step = () => {
     if (my !== run) return;
-    drawBand(video.currentTime);
+    drawBand(BROWSER ? (live && live.player ? live.player.frame() : 0) : video.currentTime);
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -524,11 +614,13 @@ async function localDuration(f) {
 async function pick(f) {
   if (!(f.type.startsWith("video/") || VIDEO_EXT.test(f.name))) return nudge("That isn't a video file.");
   if (f.size > INFO.max_upload_mb * 1e6) return nudge(`That file is larger than ${INFO.max_upload_mb} MB.`);
+  if (BROWSER) audio();  // made while the drop or the click is still fresh
   const d = await localDuration(f);
+  if (BROWSER && !d) return nudge("This browser can't play that video. MP4 and WebM files work best.");
   if (d && d > INFO.max_minutes * 60 + 1) {
     return nudge(`That video is ${Math.round(d / 60)} minutes long; Markovinoff takes videos up to ${INFO.max_minutes} minutes.`);
   }
-  begin({ file: f });
+  begin({ file: f, duration: d });
 }
 
 form.addEventListener("submit", (e) => {
@@ -569,12 +661,26 @@ addEventListener("drop", (e) => {
 
 function toggle() {
   if (!stage.classList.contains("playing")) return;
+  if (BROWSER) {
+    const p = live && live.player;
+    if (!p) return;
+    if (p.playing) {
+      p.pause();
+      playBtn.hidden = false;
+    } else {
+      p.resume();  // after the end, it starts again
+      playBtn.hidden = true;
+    }
+    return;
+  }
   if (video.paused) video.play().catch(() => { playBtn.hidden = false; });
   else video.pause();
 }
-video.addEventListener("click", toggle);
-video.addEventListener("pause", () => { if (stage.classList.contains("playing")) playBtn.hidden = false; });
-video.addEventListener("play", () => { playBtn.hidden = true; });
+for (const v of [video, video2]) v.addEventListener("click", toggle);
+if (!BROWSER) {  // the live player pauses and plays its two videos itself, at every cut
+  video.addEventListener("pause", () => { if (stage.classList.contains("playing")) playBtn.hidden = false; });
+  video.addEventListener("play", () => { playBtn.hidden = true; });
+}
 playBtn.addEventListener("click", toggle);
 addEventListener("keydown", (e) => {
   if (e.code === "Space" && stage.classList.contains("playing") && !e.target.closest("input, button, a")) {
@@ -586,14 +692,18 @@ $("#back").addEventListener("click", goHome);
 $("#retry").addEventListener("click", goHome);
 addEventListener("resize", () => { if (!stage.hidden) lay(); });
 addEventListener("hashchange", () => {  // a result's link opened in a tab already on this page
-  const m = location.hash.match(JOB_HASH);
+  const m = !BROWSER && location.hash.match(JOB_HASH);
   if (m && (!job || job.id !== m[1])) resume(m[1]);
 });
 
 async function init() {
-  try {
-    Object.assign(INFO, await (await fetch("api/info")).json());
-  } catch { /* keep the defaults */ }
+  if (BROWSER) {
+    Object.assign(INFO, { youtube: false, max_minutes: 10, max_upload_mb: 1000, command: COMMAND });
+  } else {
+    try {
+      Object.assign(INFO, await (await fetch("api/info")).json());
+    } catch { /* keep the defaults */ }
+  }
   note.replaceChildren();
   const line = (text) => { const s = document.createElement("span"); s.textContent = text; note.append(s); return s; };
   if (INFO.youtube) {
@@ -602,15 +712,20 @@ async function init() {
     urlIn.readOnly = true;
     urlIn.placeholder = "Drop a video here";
     urlIn.setAttribute("aria-label", "Choose a video file");
-    line(`Videos up to ${INFO.max_minutes} minutes; each one is deleted from this server within an hour.`);
-    line("YouTube links work when it runs on your own computer, with one command:");
+    if (BROWSER) {
+      line(`Videos up to ${INFO.max_minutes} minutes. It all happens in this page: the video never leaves your computer.`);
+      line("YouTube links, and a video file of the result, work when it runs on your own computer, with one command:");
+    } else {
+      line(`Videos up to ${INFO.max_minutes} minutes; each one is deleted from this server within an hour.`);
+      line("YouTube links work when it runs on your own computer, with one command:");
+    }
     const code = document.createElement("code");
     code.textContent = INFO.command;
     note.append(code);
   }
   if (INFO.youtube && matchMedia("(max-width: 520px)").matches) urlIn.placeholder = "Paste a YouTube link";
   if (document.fonts) document.fonts.load(`12px ${FONT}`).catch(() => {});
-  const m = location.hash.match(JOB_HASH);
+  const m = !BROWSER && location.hash.match(JOB_HASH);
   if (m) resume(m[1]);
   else if (INFO.youtube) urlIn.focus({ preventScroll: true });
 }

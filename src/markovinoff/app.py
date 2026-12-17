@@ -4,6 +4,7 @@
     markovinoff --port 8000 --no-browser
 """
 import argparse
+import json
 import os
 import socket
 import tempfile
@@ -12,7 +13,7 @@ import webbrowser
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .jobs import MAX_SECONDS, Jobs, youtube_id
@@ -96,6 +97,11 @@ def create_app(root: Path, youtube: bool = True) -> FastAPI:
     @app.get("/api/jobs/{jid}/plan")
     def plan(jid: str):
         return FileResponse(finished(jid, "plan.json"), media_type="application/json")
+
+    @app.get("/config.js", include_in_schema=False)
+    def config():  # in place of the static config.js, which is the in-browser version's
+        return Response(f'export const MODE = "server";\nexport const COMMAND = {json.dumps(COMMAND)};\n',
+                        media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
     app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
     return app
