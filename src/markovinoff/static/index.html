@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markovinoff</title>
+<meta name="description" content="Video textures for sound: a performance video, re-routed by a Markov chain.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f6f1e7'/%3E%3Cpath d='M24 23 C22 6 10 6 8 23' fill='none' stroke='%239c6f22' stroke-width='2.6' stroke-linecap='round'/%3E%3Cpath d='M8 25 L5 18 L11.5 19.5 Z' fill='%239c6f22'/%3E%3Cline x1='3' y1='26.5' x2='29' y2='26.5' stroke='%23cfc4b2' stroke-width='1.6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="home">
+  <h1>Markovinoff</h1>
+  <p class="sub">Give it a performance video. It plays you a new one that jumps between moments that sound alike.</p>
+  <form id="form" autocomplete="off" novalidate>
+    <input id="url" name="url" type="text" inputmode="url" spellcheck="false" aria-label="YouTube link"
+           placeholder="Paste a YouTube link, or drop a video here">
+    <span id="rule" aria-hidden="true"></span>
+    <span id="enter" aria-hidden="true">press enter</span>
+  </form>
+  <p class="pick"><label for="file">or choose a video file</label><input id="file" type="file" accept="video/*"></p>
+  <p id="msg" role="alert"></p>
+  <p id="note" class="note"></p>
+  <footer><a href="https://github.com/andrewboldi/markovinoff#readme" target="_blank" rel="noopener">how it works</a></footer>
+</main>
+
+<section id="stage" aria-live="polite" hidden>
+  <div id="frame">
+    <div id="wait">
+      <p id="what"></p>
+      <p id="eta"></p>
+      <div id="line"><span id="fill"></span></div>
+    </div>
+    <div id="oops">
+      <p id="why"></p>
+      <button id="retry" type="button">try another video</button>
+    </div>
+    <video id="video" playsinline preload="auto"></video>
+    <button id="play" type="button" aria-label="Play" hidden>&#9654;</button>
+  </div>
+  <canvas id="band" aria-label="The original performance's timeline, with every jump as an arc"></canvas>
+  <p id="facts"></p>
+  <nav id="corner">
+    <button id="back" type="button">&larr; another video</button>
+    <a id="download" href="#" download="markovinoff.mp4" hidden>download</a>
+  </nav>
+</section>
+
+<div id="drop" aria-hidden="true">drop the video anywhere</div>
+<script src="app.js"></script>
+</body>
+</html>

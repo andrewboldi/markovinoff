@@ -1,0 +1,197 @@
+/* Palatino Linotype where the visitor has it (Windows; Palatino on a Mac), else TeX Gyre Pagella, a free
+   Palatino-style face served from here (GUST Font License, see fonts/). Arrows always come from Pagella, since
+   Palatino Linotype has none. */
+@font-face {
+  font-family: "Markovinoff Arrows";
+  src: local("TeX Gyre Pagella"), local("TeXGyrePagella-Regular"), url("fonts/texgyrepagella-regular.otf") format("opentype");
+  unicode-range: U+2190-21FF;
+}
+@font-face {
+  font-family: "Markovinoff Serif";
+  src: local("Palatino Linotype"), local("PalatinoLinotype-Roman"), local("Palatino"), local("Palatino-Roman"),
+       local("Book Antiqua"), local("TeX Gyre Pagella"), local("TeXGyrePagella-Regular"),
+       url("fonts/texgyrepagella-regular.otf") format("opentype");
+  font-display: swap;
+}
+
+:root {
+  --page: #f6f1e7;
+  --ink: #2a251e;
+  --muted: #8a7f70;
+  --rule: #cfc4b2;
+  --frame: #ece4d5;
+  --gold: #9c6f22;
+  --teal: #1d6b77;
+  --serif: "Markovinoff Arrows", "Markovinoff Serif", "Palatino Linotype", Palatino, "Book Antiqua", "TeX Gyre Pagella", "URW Palladio L",
+           P052, Georgia, serif;
+  --ease: cubic-bezier(.22, .61, .36, 1);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 18px;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* ---------- home ---------- */
+#home {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 0 6vw 6vh;
+  text-align: center;
+  transition: transform 700ms var(--ease), opacity 600ms var(--ease);
+}
+h1 {
+  font-weight: 400;
+  font-size: clamp(2.8rem, 7vw, 4.6rem);
+  letter-spacing: .01em;
+  margin: 0 0 .25em;
+}
+.sub { color: var(--muted); font-size: 1.12rem; margin: 0 0 3.4rem; max-width: 34em; line-height: 1.45; }
+#form { position: relative; width: min(560px, 86vw); }
+#url {
+  width: 100%;
+  border: 0; outline: 0; background: transparent;
+  font: inherit; font-size: 1.3rem; color: var(--ink);
+  text-align: center;
+  padding: .35em 0 .45em;
+  caret-color: var(--gold);
+}
+#url::placeholder { color: var(--muted); opacity: .85; }
+#url[readonly] { cursor: pointer; caret-color: transparent; }
+#enter {
+  position: absolute; right: 0; top: calc(100% + .45rem);
+  font-size: .78rem; letter-spacing: .12em; color: var(--muted);
+  opacity: 0; transition: opacity 400ms var(--ease);
+}
+#url:not(:placeholder-shown):focus ~ #enter { opacity: .8; }
+#rule {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+  background: var(--rule);
+  transition: background 300ms var(--ease), transform 300ms var(--ease);
+}
+#url:focus + #rule, body.dragging #rule { background: var(--ink); }
+.pick { margin: 1.1rem 0 0; font-size: .95rem; color: var(--muted); }
+.pick label { cursor: pointer; border-bottom: 1px solid transparent; transition: border-color 200ms, color 200ms; }
+.pick label:hover, .pick label:focus-within { color: var(--ink); border-bottom-color: var(--rule); }
+#file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#msg {
+  min-height: 1.5em; margin: 1.2rem 0 0; max-width: 32em; line-height: 1.5;
+  color: #8c3b2e; font-size: .95rem;
+  opacity: 0; transform: translateY(-3px); transition: opacity 300ms var(--ease), transform 300ms var(--ease);
+}
+#msg.on { opacity: 1; transform: none; }
+.note { color: var(--muted); font-size: .86rem; margin: 1.4rem 0 0; max-width: 36em; line-height: 1.6; }
+.note span { display: block; }
+.note code { display: inline-block; margin-top: .55em; max-width: 100%; overflow-x: auto; white-space: nowrap; }
+footer { position: absolute; bottom: 3.2vh; left: 0; right: 0; font-size: .86rem; }
+footer a { color: var(--muted); text-decoration: none; border-bottom: 1px solid transparent; transition: color 200ms, border-color 200ms; }
+footer a:hover { color: var(--ink); border-bottom-color: var(--rule); }
+.note code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8rem;
+  background: var(--frame); padding: .15em .45em; border-radius: 4px; color: var(--ink); user-select: all;
+}
+.shake { animation: shake 420ms var(--ease); }
+@keyframes shake { 20% { transform: translateX(-6px); } 45% { transform: translateX(5px); } 70% { transform: translateX(-3px); } }
+
+body.away #home { transform: translateY(-7vh); opacity: 0; pointer-events: none; }
+body.away #rule, body.away #enter, body.landing #rule { opacity: 0; transition: none; }  /* the opening frame takes the underline's place */
+
+/* ---------- stage ---------- */
+#stage { position: fixed; inset: 0; }
+#frame {
+  position: absolute;
+  background: var(--frame);
+  border-radius: 5px;
+  overflow: hidden;
+  visibility: hidden;
+  transition: box-shadow 700ms var(--ease);
+}
+#frame.lifted { box-shadow: 0 30px 80px -40px rgba(60, 45, 20, .35); }
+#frame.morph { transition: left 700ms var(--ease), top 700ms var(--ease), width 700ms var(--ease), height 700ms var(--ease); }
+#video {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; background: #000;
+  opacity: 0; transition: opacity 400ms var(--ease);
+  cursor: pointer; pointer-events: none;
+}
+#frame.showing #video { opacity: 1; transition-duration: 900ms; pointer-events: auto; }
+#wait, #oops {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 0 8%;
+  opacity: 0; transition: opacity 700ms var(--ease);
+  pointer-events: none;
+}
+#frame.waiting #wait, #frame.failed #oops { opacity: 1; }
+#frame.failed #oops { pointer-events: auto; z-index: 2; }
+#what, #eta { transition: color 320ms var(--ease); }
+#what.swap, #eta.swap { color: transparent; }
+#what {
+  margin: 0; min-height: 1.2em;
+  font-size: .82rem; letter-spacing: .16em; text-transform: uppercase; color: var(--muted);
+  animation: breathe 4.2s ease-in-out infinite;
+}
+@keyframes breathe { 50% { opacity: .55; } }
+#eta { margin: .7rem 0 1.4rem; font-size: 1.45rem; min-height: 1.4em; }
+#line { width: min(220px, 50%); height: 1px; background: var(--rule); position: relative; overflow: hidden; }
+#fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ink); opacity: .55; }
+#why { font-size: 1.2rem; max-width: 30em; line-height: 1.5; margin: 0 0 1.4rem; }
+#retry, #back {
+  font: inherit; color: var(--muted); background: none; border: 0; padding: .2em 0; cursor: pointer;
+  border-bottom: 1px solid transparent; transition: color 200ms, border-color 200ms;
+}
+#retry { font-size: 1rem; color: var(--ink); border-bottom-color: var(--rule); }
+#retry:hover, #back:hover { color: var(--ink); border-bottom-color: var(--rule); }
+#play {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 78px; height: 78px; border-radius: 50%;
+  border: 0; background: rgba(246, 241, 231, .88); color: var(--ink);
+  font-size: 1.7rem; padding-left: 6px; cursor: pointer;
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, .4);
+}
+#band {
+  position: absolute;
+  opacity: 0; transform: translateY(8px);
+  transition: opacity 800ms var(--ease) 200ms, transform 800ms var(--ease) 200ms;
+}
+#facts {
+  position: absolute; left: 0; right: 0; margin: 0; text-align: center;
+  color: var(--muted); font-size: .88rem;
+  opacity: 0; transition: opacity 800ms var(--ease) 400ms;
+}
+#stage.playing #band, #stage.playing #facts { opacity: 1; transform: none; }
+#corner {
+  position: absolute; left: 0; right: 0; top: 0;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 1.6vh 2.2vw;
+  font-size: .95rem;
+  opacity: 0; transition: opacity 600ms var(--ease);
+  pointer-events: none;
+}
+#stage.ready #corner { opacity: 1; pointer-events: auto; }
+#download { color: var(--muted); text-decoration: none; border-bottom: 1px solid transparent; transition: color 200ms, border-color 200ms; }
+#download:hover { color: var(--ink); border-bottom-color: var(--rule); }
+
+#drop {
+  position: fixed; inset: 2.5vh 2.5vw;
+  border: 1px dashed var(--muted); border-radius: 10px;
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6vh;
+  color: var(--muted); font-size: 1rem; letter-spacing: .04em;
+  opacity: 0; pointer-events: none; transition: opacity 250ms var(--ease);
+}
+body.dragging:not(.away) #drop { opacity: 1; }
+
+@media (max-width: 520px) {
+  #url { font-size: 1.12rem; }
+  .sub { font-size: 1rem; margin-bottom: 2.6rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 120ms !important; }
+}
