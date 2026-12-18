@@ -194,3 +194,12 @@ def test_restarting_soon_after_keeps_the_same_port():
     cli.close()
     lst.close()
     assert appmod.free_port("127.0.0.1", port) == port
+
+
+def test_an_upload_over_the_limit_is_refused_with_its_own_length(client, tmp_path, monkeypatch):
+    from markovinoff import jobs as jobsmod
+    monkeypatch.setattr(jobsmod, "MAX_SECONDS", 60.0)
+    make_video(tmp_path / "long.mkv", 61.4, fps="10")
+    jid = client.post("/api/jobs", files={"file": ("long.mkv", (tmp_path / "long.mkv").read_bytes())}).json()["id"]
+    s = wait_done(client, jid)
+    assert s["state"] == "error" and "1:01 long" in s["error"], s

@@ -2,6 +2,7 @@ import time
 
 import pytest
 
+from markovinoff import jobs
 from markovinoff.jobs import RATE, Job, youtube_id
 
 
@@ -87,3 +88,8 @@ def test_the_waiting_label_says_how_many_videos_are_ahead(tmp_path):
     assert job.public()["label"] == "waiting for the 3 videos before yours"
     job.report("prepare", 0.1)
     assert job.public()["label"] == "reading the video"
+
+
+def test_a_video_too_long_is_described_by_its_own_length():
+    """Rounded to whole minutes, a 10:19 video was "10 minutes long" and refused for being over 10 minutes."""
+    assert jobs.too_long(619.2) == "That video is 10:19 long; Markovinoff takes videos up to 10 minutes."

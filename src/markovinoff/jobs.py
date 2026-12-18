@@ -26,6 +26,12 @@ YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.co
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
+def too_long(seconds: float) -> str:
+    """Why a video over the limit is refused, giving its length as m:ss: in whole minutes, 10:19 reads as 10."""
+    s = round(seconds)
+    return f"That video is {s // 60}:{s % 60:02d} long; Markovinoff takes videos up to {MAX_SECONDS / 60:g} minutes."
+
+
 def youtube_id(url: str) -> str | None:
     """The video id of a YouTube watch, share, shorts or embed link; None for anything else (so the downloader is
     only ever pointed at YouTube, never at an address someone typed)."""
@@ -192,8 +198,7 @@ class Jobs:
                     job.src = fetch(job.video_id, job.work, job)
                 job.duration = job.duration or engine.probe(str(job.src))["duration"]
                 if job.duration > MAX_SECONDS + 1:
-                    raise UserError(f"That video is {job.duration / 60:.0f} minutes long; Markovinoff takes videos up "
-                                    f"to {MAX_SECONDS / 60:.0f} minutes.")
+                    raise UserError(too_long(job.duration))
                 engine.remix(str(job.src), job.work, job.report)
                 job.src.unlink(missing_ok=True)
                 job.state = "done"
@@ -249,8 +254,7 @@ def fetch(video_id: str, work: Path, job: Job) -> Path:
                 raise UserError("Live streams can't be used; try a finished video.")
             dur = float(info.get("duration") or 0)
             if dur > MAX_SECONDS + 1:
-                raise UserError(f"That video is {dur / 60:.0f} minutes long; Markovinoff takes videos up to "
-                                f"{MAX_SECONDS / 60:.0f} minutes.")
+                raise UserError(too_long(dur))
             job.duration = dur or None
             ydl.process_info(info)
     except yt_dlp.utils.DownloadError as e:

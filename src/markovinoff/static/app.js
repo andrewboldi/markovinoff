@@ -618,7 +618,7 @@ async function pick(f) {
   const d = await localDuration(f);
   if (BROWSER && !d) return nudge("This browser can't play that video. MP4 and WebM files work best.");
   if (d && d > INFO.max_minutes * 60 + 1) {
-    return nudge(`That video is ${Math.round(d / 60)} minutes long; Markovinoff takes videos up to ${INFO.max_minutes} minutes.`);
+    return nudge(`That video is ${mmss(d)} long; Markovinoff takes videos up to ${INFO.max_minutes} minutes.`);
   }
   begin({ file: f, duration: d });
 }
