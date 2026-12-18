@@ -24,7 +24,7 @@ next one, and its arrow shows where it lands.
 Drop in a video file. The analysis runs in the page, so the video never leaves your computer, and the page plays the
 new version live, jumping as it goes. This version listens to the sound only (the command below also compares a
 little of the picture), takes files but not YouTube links, and has no download button. For those, run it on your
-own computer.
+own computer. It has been tested in Chrome; Firefox, Safari and phones have not been tested yet.
 
 ## Run it on your own computer
 
@@ -42,8 +42,9 @@ Paste a YouTube link or drop in a video. Everything runs on your machine; nothin
 
 - Python 3.10+, with ffmpeg, yt-dlp and Deno coming from PyPI, so there is nothing else to install.
 - `markovinoff --port 8000 --no-browser` serves the page without opening a browser.
-- The in-browser version's engine (`src/markovinoff/static/engine`) follows the Python one step for step. `pytest`
-  runs it with Deno and checks its onsets, attack times, mel filters and costs against librosa and the Python engine.
+- The in-browser version's engine (`src/markovinoff/static/engine`) follows the Python one, with a semitone filter
+  bank in place of the constant-Q transform. `pytest` runs it with Deno and checks its onsets, attack times, mel
+  filters and costs against librosa and the Python engine.
 - The video you give it and the working files are deleted as soon as the new version is made, and the new version
   an hour later. Leaving the page partway stops the job.
 
