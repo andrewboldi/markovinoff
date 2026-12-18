@@ -9,6 +9,8 @@
 
 export const XFADE = 0.040;      // seconds, centered on each cut
 const PREROLL = 1.0;             // the waiting video starts rolling this long before its cut, hidden behind
+const SETTLE = 0.5;              // after a cut, the video that went behind waits this long before seeking to its
+                                 // next landing, so that seek's decoding doesn't hold up the new picture's first frames
 const NUDGE = 0.02, JUMP = 0.25; // drift (s) above which the picture is sped up or slowed down, or seeked
 
 /** The plan's stretches on the sample grid of rate sr: [a, b) in the original, starting at output sample T. */
@@ -149,7 +151,7 @@ export class Player {
     this.follow(F, s.src_start + (t - s.t0), false);
     if (next) {
       const lead = next.t0 - t;  // seconds until the cut
-      if (lead > PREROLL) this.park(G, Math.max(0, next.src_start - PREROLL));
+      if (lead > PREROLL) this.park(G, t - s.t0 < SETTLE ? null : Math.max(0, next.src_start - PREROLL));
       else this.follow(G, next.src_start - lead, true);
     } else {
       this.park(G, null);

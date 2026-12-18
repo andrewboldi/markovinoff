@@ -3,7 +3,7 @@
    Chromium: -169 dB against the Python render). */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fade, layout, schedule, segAt, XFADE } from "../../src/markovinoff/static/player.js";
+import { fade, layout, Player, schedule, segAt, XFADE } from "../../src/markovinoff/static/player.js";
 import { rng } from "../../src/markovinoff/static/engine/engine.js";
 
 test("layout puts each stretch on the sample grid, back to back", () => {
@@ -102,4 +102,39 @@ test("the scheduled splice is the Python renderer's, sample for sample", () => {
   let worst = 0;
   for (let i = 0; i < want.length; i++) worst = Math.max(worst, Math.abs(got[i] - want[i]));
   assert.ok(worst < 1e-6, `largest difference ${worst}`);
+});
+
+/** A stand-in for a video element whose clock runs while it plays; seeks are logged with the output time. */
+function fakeVideo(name, log, clock) {
+  let t = 0;
+  return {
+    paused: true, seeking: false, playbackRate: 1, style: {},
+    get currentTime() { return t; },
+    set currentTime(x) { t = x; log.push({ name, at: clock.t, to: x }); },
+    advance(dt) { if (!this.paused) t += dt * this.playbackRate; },
+    play() { this.paused = false; return Promise.resolve(); },
+    pause() { this.paused = true; },
+  };
+}
+
+test("the picture that goes behind at a cut waits before seeking, while the new one starts", () => {
+  const sr = 48000, { ctx } = recorder(sr);
+  Object.assign(ctx, { state: "running", currentTime: 0, resume: () => Promise.resolve(), suspend: () => Promise.resolve() });
+  const seeks = [], clock = { t: 0 };
+  const vids = [fakeVideo(0, seeks, clock), fakeVideo(1, seeks, clock)];
+  const plan = { segments: [{ src_start: 0, src_end: 5 }, { src_start: 20, src_end: 30 }, { src_start: 10, src_end: 15 }] };
+  const p = new Player(ctx, { duration: 30 }, vids, plan);
+  p.start();
+  const dt = 1 / 60;
+  for (let i = 0; i * dt < 7; i++) {
+    clock.t = i * dt;
+    ctx.currentTime = p.when + clock.t;
+    p.frame();
+    for (const v of vids) v.advance(dt);
+  }
+  const later = seeks.filter((s) => s.name === 0 && s.at > 4.9);  // the first picture, from the cut at 5 s on
+  assert.ok(later.length >= 1, "it never went to wait at its next landing");
+  assert.ok(later[0].at >= 5.5 - dt, `it seeked ${(later[0].at - 5).toFixed(3)} s after the cut`);
+  assert.ok(Math.abs(later[0].to - 9) < 1e-9, `it waits at ${later[0].to}, not a second before landing at 10 s`);
+  assert.ok(vids[0].paused && !vids[1].paused, "after the cut only the new picture plays");
 });
