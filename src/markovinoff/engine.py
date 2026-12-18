@@ -31,6 +31,10 @@ SR_OUT = 48000     # the sound's sample rate in the working copy and the result
 VW, VH = 64, 36    # tiny gray frames for the video term
 PRE_S = 0.05       # cut this long before the attack, on both sides of a jump
 XFADE_MS = 40.0    # equal-power crossfade, centered on the cut
+# The roughest jump allowed, as the window cost of the sound alone: a fixed level, so a piece with no close matches gets
+# few jumps or none, rather than its least bad. Set 6% above the roughest jump (4252) of a Maple Leaf Rag demo whose
+# jumps all sounded seamless; most jumps of a violin demo that sounded rough cost 4778 or more.
+MAX_SOUND_COST = 4500.0
 STAGES = ("prepare", "features", "costs", "walk", "render")
 
 Report = Callable[[str, float], None]
@@ -200,20 +204,20 @@ def video_cost(V: np.ndarray, fps: float, t: np.ndarray, half: int = 3) -> np.nd
     return np.maximum(sq[:, None] + sq[None, :] - 2.0 * X @ X.T, 0.0) / X.shape[1]
 
 
-def combined_cost(feat: dict, fps: float, video_share: float = 0.15) -> np.ndarray:
-    """C_audio + lam * C_video, lam set so the video term's median is video_share of the audio term's."""
+def combined_cost(feat: dict, fps: float, video_share: float = 0.15) -> tuple[np.ndarray, np.ndarray]:
+    """(C_audio + lam * C_video, C_audio), lam set so the video term's median is video_share of the audio term's."""
     Ca = window_cost(feat["F"], feat["on"])
     if len(Ca) == 0 or len(feat["V"]) == 0:
-        return Ca
+        return Ca, Ca
     Cv = video_cost(feat["V"], fps, feat["on_t"] - PRE_S)
     fin = np.isfinite(Ca) & ~np.eye(len(Ca), dtype=bool)
     lam = video_share * np.median(Ca[fin]) / max(np.median(Cv[fin]), 1e-12) if fin.any() else 0.0
-    return Ca + lam * Cv
+    return Ca + lam * Cv, Ca
 
 
 def candidates(C: np.ndarray, on_t: np.ndarray, min_sep_s: float = 4.0, nms_radius: int = 2, max_per_src: int = 4,
-               quantile: float = 0.02) -> list[Jump]:
-    """Jumps that are local minima of C, at least min_sep_s apart, and in the cheapest quantile."""
+               allowed: np.ndarray | None = None) -> list[Jump]:
+    """Jumps that are local minima of C, at least min_sep_s apart, and allowed (a boolean matrix; all if None)."""
     on_t = np.asarray(on_t)
     if len(on_t) < 2:
         return []
@@ -222,9 +226,8 @@ def candidates(C: np.ndarray, on_t: np.ndarray, min_sep_s: float = 4.0, nms_radi
     finite = np.isfinite(M)
     if not finite.any():
         return []
-    thr = np.quantile(M[finite], quantile)
     local = minimum_filter(M, size=2 * nms_radius + 1, mode="constant", cval=np.inf)
-    keep = finite & (M <= local) & (M <= thr)
+    keep = finite & (M <= local) & (True if allowed is None else allowed)
     out = []
     for i in range(len(on_t)):
         js = np.flatnonzero(keep[i])
@@ -473,7 +476,7 @@ def render_video(work: Path, plan: list[tuple[int, int]], fps: int, w: int, h: i
 
 
 def remix(src: str, work: Path, report: Report = lambda stage, frac: None, target_s: float | None = None,
-          jump_every_s: float = 10.0, n_seeds: int = 120) -> dict:
+          jump_every_s: float = 30.0, n_seeds: int = 120) -> dict:
     """The whole recipe: src -> work/result.mp4, plus the band's plan (also saved as work/plan.json). The walk
     aims at 1.2 times the original's length unless told otherwise: room for a jump back even in a short clip."""
     work = Path(work)
@@ -481,13 +484,13 @@ def remix(src: str, work: Path, report: Report = lambda stage, frac: None, targe
     report("prepare", 1.0)
     feat = features(work, report)
     total = feat["total"]
-    C = combined_cost(feat, vid["fps"])
-    J = candidates(C, feat["on_t"], quantile=0.02, min_sep_s=min(4.0, total / 4))
+    C, Ca = combined_cost(feat, vid["fps"])
+    J = candidates(C, feat["on_t"], min_sep_s=min(4.0, total / 4), allowed=Ca <= MAX_SOUND_COST)
     J = [j for j in J if feat["on_t"][j.src] - PRE_S >= 0 and feat["on_t"][j.dst] - PRE_S >= 0]
     J = loudness_guard(feat["mono"], SR_A, feat["on_t"], J)
     report("costs", 1.0)
     segs, log = choose_walk(feat["on_t"], J, total, target_s or 1.2 * total, n_seeds, report, jump_every_s,
-                            min_gap_s=min(4.0, total / 6), ramp_s=min(4.0, total / 6))
+                            min_gap_s=min(8.0, total / 6), ramp_s=min(8.0, total / 6))
     report("walk", 1.0)
     sf.write(str(work / "result.wav"), render_audio(feat["y"], SR_OUT, segs).T, SR_OUT, subtype="PCM_16")
     plan = frame_plan(segs, Fraction(vid["fps"]))

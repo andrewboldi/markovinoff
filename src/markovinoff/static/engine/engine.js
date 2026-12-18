@@ -13,6 +13,10 @@ import { applyBank, frames, melBank, resample, semitoneBank } from "./dsp.js";
 export const SR = 22050;     // analysis sample rate
 export const HOP = 512;      // analysis hop (23.2 ms)
 export const PRE_S = 0.05;   // cut this long before the attack, on both sides of a jump
+// The roughest jump allowed, as a window cost: a fixed level, so a piece with no close matches gets few jumps or none,
+// rather than its least bad. Set 6% above the roughest jump (2640) of a Maple Leaf Rag demo whose jumps all sounded
+// seamless; most jumps of a violin demo that sounded rough cost 4000 or more.
+export const MAX_COST = 2800;
 const BINS = 84, FMIN = 440 * 2 ** ((24 - 69) / 12);  // C1 to B7, as the Python engine's constant-Q transform
 
 export class UserError extends Error {}
@@ -181,24 +185,13 @@ export function windowCost(spec, on, past = 43, future = 43, report = () => {}) 
 }
 
 /** Jumps (src onset i, dst onset j, cost) that are local minima of C over a (2 nmsRadius + 1)^2 neighborhood, at
-    least minSep seconds apart, and in the cheapest `quantile` of all pairs; at most maxPerSrc per onset, cheapest
-    first. As the Python engine's candidates (numpy's quantile over the whole masked matrix, scipy's minimum filter
-    with Infinity outside), for a symmetric C, without copying it. */
-export function candidates(C, onT, { minSep = 4, nmsRadius = 2, maxPerSrc = 4, quantile = 0.02 } = {}) {
+    least minSep seconds apart, and cost at most maxCost; at most maxPerSrc per onset, cheapest first. As the Python
+    engine's candidates (scipy's minimum filter with Infinity outside), for a symmetric C, without copying it. */
+export function candidates(C, onT, { minSep = 4, nmsRadius = 2, maxPerSrc = 4, maxCost = Infinity } = {}) {
   const n = onT.length;
   if (n < 2) return [];
   const at = (i, j) => (Math.abs(onT[i] - onT[j]) < minSep ? Infinity : C[i * n + j]);
-  let count = 0;
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (Number.isFinite(at(i, j))) count++;
-  if (!count) return [];
-  const upper = new Float64Array(count);
-  count = 0;
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const v = at(i, j); if (Number.isFinite(v)) upper[count++] = v; }
-  upper.sort();
-  // the whole matrix holds each of these twice (the diagonal is always masked): its sorted values are upper[k >> 1]
-  const v = (2 * count - 1) * quantile, lo = Math.floor(v), hi = Math.min(lo + 1, 2 * count - 1);
-  const thr = upper[lo >> 1] + (upper[hi >> 1] - upper[lo >> 1]) * (v - lo);
-  const r = nmsRadius, out = [];
+  const thr = maxCost, r = nmsRadius, out = [];
   for (let i = 0; i < n; i++) {
     const js = [];
     for (let j = 0; j < n; j++) {
@@ -403,7 +396,7 @@ export function progress(work, report) {
 /** mono: the sound at `rate` Hz; total: how much of it to use, in seconds (the shorter of the sound and the
     picture). report(label, fraction of the whole job) is called as the work goes. Returns the plan the player and
     the band read: { total, length, segments: [{ src_start, src_end }], jumps: [{ t_out, src_from, src_to, cost }] }. */
-export function remix(mono, rate, total, report = () => {}, { target = null, jumpEvery = 10, nSeeds = 120 } = {}) {
+export function remix(mono, rate, total, report = () => {}, { target = null, jumpEvery = 30, nSeeds = 120 } = {}) {
   total = Math.min(total, mono.length / rate);
   if (!(total >= 1)) throw new UserError("This video's sound is too short to work with.");
   const n0 = Math.ceil(total * rate);
@@ -422,11 +415,11 @@ export function remix(mono, rate, total, report = () => {}, { target = null, jum
   redo("compare", compareWork(on.length));  // now the number of onsets is known
   const compare = step("comparing every moment with every other", "compare");
   const C = windowCost(spec, on, 43, 43, (f) => compare(0.95 * f));
-  let J = candidates(C, onT, { quantile: 0.02, minSep: Math.min(4, total / 4) });
+  let J = candidates(C, onT, { maxCost: MAX_COST, minSep: Math.min(4, total / 4) });
   J = J.filter((j) => onT[j.src] - PRE_S >= 0 && onT[j.dst] - PRE_S >= 0);
   J = loudnessGuard(y, SR, onT, J);
   finish("compare");
-  const gap = Math.min(4, total / 6);
+  const gap = Math.min(8, total / 6);
   const { segs, log } = chooseWalk(onT, J, total, target || 1.2 * total, nSeeds, jumpEvery,
                                    { minGap: gap, ramp: gap }, step("choosing a path", "choose"));
   finish("choose");

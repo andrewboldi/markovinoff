@@ -11,16 +11,18 @@ FF = imageio_ffmpeg.get_ffmpeg_exe()
 A = [60, 64, 67, 72, 67, 64, 62, 65, 69, 74, 69, 65, 64, 67, 71, 76]
 B = [57, 52, 55, 59, 62, 59, 55, 52, 53, 57, 60, 64, 60, 57, 53, 50]
 C = [70, 66, 63, 58, 61, 66, 70, 73, 75, 72, 68, 63, 66, 61, 58, 54]
+D = [62, 69, 73, 66, 59, 71, 64, 68, 61, 75, 57, 70, 65, 60, 72, 67]  # shares no passage with A, B or C
+A_APART = 16 * 0.35 * 2  # seconds between the two copies of A
 BITS, W, H = 10, 640, 360
 
 
-def piece(sr=48000, ioi=0.35):
-    """Sections A, B, A, C of 16 notes each; the second A is a sample-exact copy of the first."""
+def piece(sr=48000, ioi=0.35, sections=(A, B, A, C)):
+    """Sections A, B, A, C of 16 notes each, unless told otherwise; the second A is a sample-exact copy of the first."""
     t = np.arange(int(1.2 * sr)) / sr
     env = np.exp(-3.0 * t) * (1 - np.exp(-t * 400.0))
     y, s0, step = None, int(0.5 * sr), int(round(ioi * sr))
     notes = []
-    for sec in (A, B, A, C):
+    for sec in sections:
         for k, m in enumerate(sec):
             notes.append((s0 + k * step, m))
         s0 += len(sec) * step
@@ -43,7 +45,7 @@ def read_stripes(frames: np.ndarray) -> np.ndarray:
     return ((s > 128) * (1 << np.arange(BITS))).sum(1)
 
 
-def make_video(path, seconds: float, fps: str = "30", size=(W, H), audio=True, sr=48000) -> None:
+def make_video(path, seconds: float, fps: str = "30", size=(W, H), audio=True, sr=48000, sections=(A, B, A, C)) -> None:
     """A stripes video (size other than 640x360 is plain gray) with the synthetic piece as PCM sound."""
     from fractions import Fraction
     n = int(seconds * float(Fraction(fps)))
@@ -51,7 +53,7 @@ def make_video(path, seconds: float, fps: str = "30", size=(W, H), audio=True, s
     data = b"".join((stripes(k) if (w, h) == (W, H) else np.full((h, w), 128, np.uint8)).tobytes() for k in range(n))
     args = [FF, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{w}x{h}", "-r", fps, "-i", "-"]
     if audio:
-        y, _ = piece(sr)
+        y, _ = piece(sr, sections=sections)
         y = np.resize(y, int(seconds * sr))
         wav = str(path) + ".wav"
         sf.write(wav, np.stack([y, y], 1), sr, subtype="PCM_16")

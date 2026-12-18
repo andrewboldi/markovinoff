@@ -9,8 +9,10 @@ It is the video textures idea (Schödl, Szeliski, Salesin & Essa, SIGGRAPH 2000)
 1. The sound becomes a log constant-Q spectrogram, and the note onsets become the only places a cut may happen.
 2. Every pair of onsets gets a windowed L2 distance between the second of sound around each, as Video Textures
    compares frames, plus a little of the picture's.
-3. A random walk plays the recording and, at good cut points, jumps to a cheap match: P(jump i to j) is
-   proportional to exp(-C_ij / sigma), with a control term that steers the walk to the real ending.
+3. A random walk plays the recording and, about every 30 seconds, jumps to a cheap match: P(jump i to j) is
+   proportional to exp(-C_ij / sigma), with a control term that steers the walk to the real ending. A match only
+   counts if its distance is under a fixed limit, so music that repeats itself (a rag, a rondo) gets jumps you can't
+   hear, and a piece that never quite repeats gets few jumps or none, rather than rough ones.
 4. The sound is spliced with 40 ms equal-power crossfades just before the attacks, and the video is cut on the
    nearest frame, so picture and sound never drift apart.
 

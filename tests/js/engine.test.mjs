@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as E from "../../src/markovinoff/static/engine/engine.js";
 import { resample, toMono } from "../../src/markovinoff/static/engine/dsp.js";
-import { A_APART, piece } from "./piece.mjs";
+import { A, A_APART, B, C, D, piece } from "./piece.mjs";
 
 const close = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
 
@@ -54,13 +54,10 @@ test("the window cost is the weighted mean of squared differences over the windo
   }
 });
 
-/** numpy and scipy's recipe, written out: mask, quantile over the whole matrix, 5 x 5 minimum filter. */
-function referenceCandidates(C, onT, { minSep, nmsRadius: r, maxPerSrc, quantile }) {
-  const n = onT.length, M = Float64Array.from(C);
+/** scipy's recipe, written out: mask, 5 x 5 minimum filter, at most maxCost. */
+function referenceCandidates(C, onT, { minSep, nmsRadius: r, maxPerSrc, maxCost }) {
+  const n = onT.length, M = Float64Array.from(C), out = [];
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (Math.abs(onT[i] - onT[j]) < minSep) M[i * n + j] = Infinity;
-  const fin = [...M].filter(Number.isFinite).sort((a, b) => a - b);
-  const v = (fin.length - 1) * quantile, lo = Math.floor(v), hi = Math.min(lo + 1, fin.length - 1);
-  const thr = fin[lo] + (fin[hi] - fin[lo]) * (v - lo), out = [];
   for (let i = 0; i < n; i++) {
     const js = [];
     for (let j = 0; j < n; j++) {
@@ -68,7 +65,7 @@ function referenceCandidates(C, onT, { minSep, nmsRadius: r, maxPerSrc, quantile
       for (let a = i - r; a <= i + r; a++) for (let b = j - r; b <= j + r; b++) {
         if (a >= 0 && a < n && b >= 0 && b < n) local = Math.min(local, M[a * n + b]);
       }
-      if (Number.isFinite(M[i * n + j]) && M[i * n + j] <= local && M[i * n + j] <= thr) js.push(j);
+      if (Number.isFinite(M[i * n + j]) && M[i * n + j] <= local && M[i * n + j] <= maxCost) js.push(j);
     }
     js.sort((a, b) => M[i * n + a] - M[i * n + b]);
     for (const j of js.slice(0, maxPerSrc)) out.push({ src: i, dst: j, cost: M[i * n + j] });
@@ -76,7 +73,7 @@ function referenceCandidates(C, onT, { minSep, nmsRadius: r, maxPerSrc, quantile
   return out;
 }
 
-test("candidates are numpy's quantile and scipy's minimum filter, without copying the matrix", () => {
+test("candidates are scipy's minimum filter under a fixed limit, without copying the matrix", () => {
   for (let seed = 1; seed <= 25; seed++) {
     const r = E.rng(seed), n = 36, onT = [], C = new Float32Array(n * n);
     for (let i = 0, t = 0.3; i < n; i++) { t += 0.2 + 2 * r.random(); onT.push(t); }
@@ -87,7 +84,7 @@ test("candidates are numpy's quantile and scipy's minimum filter, without copyin
         C[i * n + j] = C[j * n + i] = c;
       }
     }
-    const opts = { minSep: 4, nmsRadius: 2, maxPerSrc: 4, quantile: 0.15 };
+    const opts = { minSep: 4, nmsRadius: 2, maxPerSrc: 4, maxCost: 150 };
     assert.deepEqual(E.candidates(C, onT, opts), referenceCandidates(C, onT, opts), `seed ${seed}`);
   }
 });
@@ -152,12 +149,19 @@ test("the whole recipe jumps between the two copies of a repeated section", () =
   const y = piece(), total = y.length / E.SR, seen = [];
   const plan = E.remix(y, E.SR, total, (label, f) => seen.push(f));
   assert.ok(plan.jumps.length >= 1, "it jumps");
-  assert.ok(plan.jumps.some((j) => Math.abs(Math.abs(j.src_to - j.src_from) - A_APART) < 0.1),
-            `a jump spans the ${A_APART} s between the copies: ${plan.jumps.map((j) => `${j.src_from.toFixed(2)}>${j.src_to.toFixed(2)}`)}`);
+  assert.ok(plan.jumps.every((j) => Math.abs(Math.abs(j.src_to - j.src_from) - A_APART) < 0.1),
+            `every jump spans the ${A_APART} s between the copies: ${plan.jumps.map((j) => `${j.src_from.toFixed(2)}>${j.src_to.toFixed(2)}`)}`);
   assert.equal(plan.segments[plan.segments.length - 1].src_end, total);
   close(plan.length, plan.segments.reduce((s, g) => s + g.src_end - g.src_start, 0), 1e-9, "length");
   assert.ok(seen.every((f, i) => f >= 0 && f <= 1 && (i === 0 || f >= seen[i - 1] - 1e-12)), "progress only goes up");
   assert.equal(seen[seen.length - 1], 1);
+});
+
+test("a piece that never repeats itself is left as it was", () => {
+  const y = piece(E.SR, 0.35, [A, B, C, D]), total = y.length / E.SR, plan = E.remix(y, E.SR, total);
+  assert.deepEqual(plan.jumps.map((j) => `${j.src_from.toFixed(2)}>${j.src_to.toFixed(2)}`), [],
+                   "no two moments sound alike, so there is nowhere to jump");
+  assert.deepEqual(plan.segments, [{ src_start: 0, src_end: total }]);
 });
 
 test("the recipe uses only the part both sound and picture have, and refuses a sound under a second", () => {

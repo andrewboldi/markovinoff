@@ -4,7 +4,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import soundfile as sf
-from conftest import decode_gray, ffmpeg_children, make_video, read_stripes
+from conftest import A, A_APART, B, C, D, decode_gray, ffmpeg_children, make_video, piece, read_stripes
 
 from markovinoff import engine
 from markovinoff.engine import Segment, UserError
@@ -68,6 +68,7 @@ def test_remix_cuts_the_picture_exactly_with_the_sound(tmp_path, piece_video):
     stages = []
     band = engine.remix(str(piece_video), tmp_path, lambda stage, f: stages.append(stage))
     assert band["jumps"], "the two copies of A should give the chain a jump"
+    assert all(abs(abs(j["src_to"] - j["src_from"]) - A_APART) < 0.1 for j in band["jumps"]), band["jumps"]
     assert json.loads((tmp_path / "plan.json").read_text()) == band
     got = read_stripes(decode_gray(tmp_path / "result.mp4"))
     want = np.concatenate([np.arange(round(s["src_start"] * 30), round(s["src_end"] * 30)) for s in band["segments"]])
@@ -76,6 +77,17 @@ def test_remix_cuts_the_picture_exactly_with_the_sound(tmp_path, piece_video):
     assert set(engine.STAGES) <= set(stages)
     assert sorted(p.name for p in tmp_path.iterdir() if p.name != "src.mkv.wav") == \
         ["plan.json", "result.mp4", "src.mkv"]  # the working files are gone
+
+
+def test_a_piece_that_never_repeats_itself_is_left_as_it_was(tmp_path):
+    """No two moments of A B C D sound alike, so there is nowhere to jump: the result is the original, rather than a
+    walk through the least bad of many rough matches."""
+    y, sr = piece(sections=(A, B, C, D))
+    src = tmp_path / "src.mkv"
+    make_video(src, len(y) / sr, sections=(A, B, C, D))
+    band = engine.remix(str(src), tmp_path, lambda *a: None)
+    assert band["jumps"] == []
+    assert len(band["segments"]) == 1 and band["segments"][0]["src_start"] == 0.0
 
 
 class Stop(Exception):
