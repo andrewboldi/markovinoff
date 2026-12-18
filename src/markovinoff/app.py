@@ -5,6 +5,7 @@
 """
 import argparse
 import json
+import mimetypes
 import os
 import socket
 import tempfile
@@ -25,6 +26,7 @@ VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mpg", ".mpe
 
 
 def create_app(root: Path, youtube: bool = True) -> FastAPI:
+    mimetypes.add_type("text/javascript", ".js")  # module scripts need it; Windows' registry may say text/plain
     app = FastAPI(title="Markovinoff", docs_url=None, redoc_url=None, openapi_url=None)
     jobs = Jobs(root, youtube)
     app.state.jobs = jobs

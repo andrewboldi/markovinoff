@@ -196,6 +196,19 @@ def test_restarting_soon_after_keeps_the_same_port():
     assert appmod.free_port("127.0.0.1", port) == port
 
 
+def test_scripts_are_javascript_even_where_the_system_says_text(tmp_path, monkeypatch):
+    """The page's scripts are modules, which browsers refuse unless served as JavaScript, and Python takes .js's
+    type from the Windows registry, where some machines say text/plain."""
+    import mimetypes
+    mimetypes.guess_type("x.js")  # loads the database; types_map is then the very dict guess_type reads
+    monkeypatch.setitem(mimetypes.types_map, ".js", "text/plain")  # what such a registry entry does
+    assert mimetypes.guess_type("x.js")[0] == "text/plain"  # the simulation took
+    with TestClient(appmod.create_app(tmp_path / "jobs", youtube=False)) as c:
+        for path in ("/app.js", "/player.js", "/engine/worker.js"):
+            kind = c.get(path).headers["content-type"].split(";")[0]
+            assert kind in ("text/javascript", "application/javascript"), (path, kind)
+
+
 def test_an_upload_over_the_limit_is_refused_with_its_own_length(client, tmp_path, monkeypatch):
     from markovinoff import jobs as jobsmod
     monkeypatch.setattr(jobsmod, "MAX_SECONDS", 60.0)
