@@ -185,3 +185,35 @@ test("mono is the mean of the channels", () => {
   assert.deepEqual(toMono([Float32Array.of(1, 2), Float32Array.of(3, 6)]), Float32Array.of(2, 4));
   assert.deepEqual(toMono([Float32Array.of(1, 2)]), Float32Array.of(1, 2));
 });
+
+test("the budget matches runs timed in Chrome on the machine its rates were set on", () => {
+  // The worker's time on the rag (4.6 notes a second, 48 kHz): 4.2 s for its 2:35, 45.9 s looped to 9:55.
+  for (const [secs, measured] of [[155, 4.2], [595, 45.9]]) {
+    const t = E.expectedSeconds(secs, 48000);
+    assert.ok(t > 0.7 * measured && t < 1.3 * measured, `${secs} s: expected ${t.toFixed(1)} s, measured ${measured} s`);
+  }
+});
+
+test("progress never goes back when the budget is redone partway", () => {
+  const shown = [];
+  const p = E.progress({ listen: 1, compare: 1, choose: 0.1 }, (label, f) => shown.push(f));
+  p.step("listening", "listen")(0.5);
+  p.finish("listen");
+  p.redo("compare", 10);  // ten times the notes budgeted for: worked out afresh, the bar fell from 0.24 to 0.09 here
+  const compare = p.step("comparing", "compare");
+  for (const f of [0, 0.5, 1]) compare(f);
+  p.finish("compare");
+  p.step("choosing", "choose")(1);
+  for (let i = 1; i < shown.length; i++) assert.ok(shown[i] >= shown[i - 1], `went back: ${shown[i - 1]} to ${shown[i]}`);
+  close(shown.at(-1), 1, 1e-12, "the end");
+});
+
+test("a budget redone smaller moves the bar on to the true fraction", () => {
+  const shown = [];
+  const p = E.progress({ listen: 1, compare: 10, choose: 0 }, (label, f) => shown.push(f));
+  p.step("listening", "listen")(1);
+  p.finish("listen");
+  p.redo("compare", 1);  // a tenth of the notes budgeted for: half the work is done, not a tenth
+  p.step("comparing", "compare")(0);
+  close(shown.at(-1), 0.5, 1e-12, "after the redo");
+});

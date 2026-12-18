@@ -363,9 +363,42 @@ export function chooseWalk(onT, J, total, target, nSeeds, jumpEvery = 10, walkOp
 
 /* ---------------------------------------------------------------- the recipe */
 
-// Rough cost of each step on a laptop, in seconds, so the progress fraction moves evenly: the analysis grows with
-// the length of the recording, the comparison with the square of the number of onsets.
-const PER_INPUT_SAMPLE = 0.05e-6, PER_SAMPLE = 0.65e-6, PER_PRODUCT = 1.0e-9, PER_SEED = 0.6e-3;
+// Rough cost of each step, in seconds as timed in Chrome on a desktop, so the progress fraction moves evenly: the
+// analysis grows with the length of the recording, the comparison with the square of the number of onsets.
+const PER_INPUT_SAMPLE = 0.05e-6, PER_SAMPLE = 0.65e-6, PER_PRODUCT = 1.2e-9, PER_SEED = 0.6e-3;
+// Onsets a second the budget assumes until it has heard them: the busiest of six performances measured had 4.6
+// (the others 0.95 to 4.2), so for most music the estimate falls, rather than rises, once the real count is known.
+const ONSETS_PER_S = 5;
+const compareWork = (n) => PER_PRODUCT * (n ** 2 / 2) * 86 * BINS;
+
+function plannedWork(total, rate, nSeeds = 120) {
+  return { resample: rate === SR ? 0 : PER_INPUT_SAMPLE * Math.ceil(total * rate), listen: PER_SAMPLE * Math.ceil(total * SR),
+           compare: compareWork(ONSETS_PER_S * total), choose: PER_SEED * nSeeds };
+}
+
+/** Seconds of work the engine expects for `total` seconds of sound at `rate` Hz, at the speed it was timed at. */
+export function expectedSeconds(total, rate = 48000) {
+  const w = plannedWork(total, rate);
+  return w.resample + w.listen + w.compare + w.choose;
+}
+
+/** Turns work done into report(label, fraction of the whole job), from a budget of work per stage. redo() changes
+    a stage's budget partway: the bar moves on to the true fraction when that is further along, and otherwise holds
+    where it is while the rest of the work fills the rest of it, so it never goes back. */
+export function progress(work, report) {
+  let done = 0, from = 0, base = 0;
+  const sum = () => Object.values(work).reduce((a, b) => a + b, 0);
+  const at = (x) => from + ((1 - from) * (x - base)) / (sum() - base);
+  return {
+    step: (label, key) => (f) => report(label, Math.min(1, at(done + f * work[key]))),
+    finish: (key) => { done += work[key]; },
+    redo: (key, amount) => {
+      const shown = at(done);
+      work[key] = amount;
+      [from, base] = done / sum() >= shown ? [0, 0] : [shown, done];
+    },
+  };
+}
 
 /** mono: the sound at `rate` Hz; total: how much of it to use, in seconds (the shorter of the sound and the
     picture). report(label, fraction of the whole job) is called as the work goes. Returns the plan the player and
@@ -373,13 +406,8 @@ const PER_INPUT_SAMPLE = 0.05e-6, PER_SAMPLE = 0.65e-6, PER_PRODUCT = 1.0e-9, PE
 export function remix(mono, rate, total, report = () => {}, { target = null, jumpEvery = 10, nSeeds = 120 } = {}) {
   total = Math.min(total, mono.length / rate);
   if (!(total >= 1)) throw new UserError("This video's sound is too short to work with.");
-  const n0 = Math.ceil(total * rate), samples = Math.ceil(total * SR), dim = 86 * BINS;
-  const work = { resample: rate === SR ? 0 : PER_INPUT_SAMPLE * n0, listen: PER_SAMPLE * samples,
-                 compare: PER_PRODUCT * ((3 * total) ** 2 / 2) * dim, choose: PER_SEED * nSeeds };
-  let done = 0;
-  const sum = () => work.resample + work.listen + work.compare + work.choose;
-  const step = (label, key) => (f) => report(label, Math.min(1, (done + f * work[key]) / sum()));
-  const finish = (key) => { done += work[key]; };
+  const n0 = Math.ceil(total * rate);
+  const { step, finish, redo } = progress(plannedWork(total, rate, nSeeds), report);
 
   report("listening for every note", 0);
   let y = mono.subarray(0, n0);
@@ -391,7 +419,7 @@ export function remix(mono, rate, total, report = () => {}, { target = null, jum
   listen(0.5);
   const onT = attackTimes(y, on);
   finish("listen");
-  work.compare = PER_PRODUCT * (on.length ** 2 / 2) * dim;
+  redo("compare", compareWork(on.length));  // now the number of onsets is known
   const compare = step("comparing every moment with every other", "compare");
   const C = windowCost(spec, on, 43, 43, (f) => compare(0.95 * f));
   let J = candidates(C, onT, { quantile: 0.02, minSep: Math.min(4, total / 4) });

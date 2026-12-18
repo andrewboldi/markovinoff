@@ -4,6 +4,7 @@
    live player plays the jumps from the file; served by the local command, the server does it and sends a video. */
 import { COMMAND, MODE } from "./config.js";
 import { toMono } from "./engine/dsp.js";
+import { expectedSeconds } from "./engine/engine.js";
 import { Player } from "./player.js";
 
 const BROWSER = MODE === "browser";
@@ -411,7 +412,7 @@ const LOST = "Something went wrong while listening to this one. Try another vide
 /** Decode the sound, hand it to the engine in a worker, and show the result when it comes back. */
 async function listen(file, duration, my) {
   swap(what, "reading the video");
-  if (duration) setEta(0.04 * duration + 2);
+  if (duration) setEta(expectedSeconds(duration) + 0.004 * duration);  // reading the file takes about 0.4% of its length
   let buffer;
   try {
     const bytes = await file.arrayBuffer();
