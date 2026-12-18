@@ -37,8 +37,10 @@ run takes a minute to download what it needs):
 uvx --from git+https://github.com/andrewboldi/markovinoff markovinoff
 ```
 
-Paste a YouTube link or drop in a video. Everything runs on your machine; nothing is uploaded anywhere. Videos up to
-10 minutes work; a 3-minute video takes about a minute or two.
+Paste a YouTube link or drop in a video. Everything runs on your machine; nothing is uploaded anywhere. Videos over
+10 minutes are cut to their first 10 (only that part of a YouTube video is downloaded); to use more, set
+`MARKOVINOFF_MAX_SECONDS`, for example `MARKOVINOFF_MAX_SECONDS=1800` for 30 minutes. A 3-minute video takes about a
+minute or two.
 
 ## Details
 

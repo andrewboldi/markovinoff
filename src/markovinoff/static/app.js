@@ -7,6 +7,7 @@ import { toMono } from "./engine/dsp.js";
 import { expectedSeconds } from "./engine/engine.js";
 import { follow } from "./ease.js";
 import { Player } from "./player.js";
+import { factsText, mmss } from "./words.js";
 
 const BROWSER = MODE === "browser";
 
@@ -29,11 +30,6 @@ const LINK = /^(https?:\/\/)?([a-z0-9-]+\.)*(youtube\.com|youtu\.be)\//i;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
-
-function mmss(s) {
-  s = Math.round(s);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
 
 /** Seconds left, as a person would say it; rounded so it changes rarely. */
 function etaText(s) {
@@ -344,13 +340,6 @@ function loaded(v, ms = 45000) {
   });
 }
 
-function factsText(p) {
-  if (!p) return "";
-  const n = p.jumps.length;
-  if (!n) return "No two moments sounded close enough to jump between, so this is the original as it was.";
-  return `${n} jump${n === 1 ? "" : "s"}  ·  ${mmss(p.length)} long  ·  the original is ${mmss(p.total)}`;
-}
-
 async function reveal(id, my) {
   job.done = true;
   let plan = null;
@@ -409,10 +398,20 @@ function audio() {
 
 const LOST = "Something went wrong while listening to this one. Try another video?";
 
+/** A copy of the first `seconds` of an AudioBuffer. */
+function firstSeconds(buffer, seconds) {
+  const n = Math.min(buffer.length, Math.ceil(seconds * buffer.sampleRate));
+  const out = audio().createBuffer(buffer.numberOfChannels, n, buffer.sampleRate);
+  for (let c = 0; c < buffer.numberOfChannels; c++) out.copyToChannel(buffer.getChannelData(c).subarray(0, n), c);
+  return out;
+}
+
 /** Decode the sound, hand it to the engine in a worker, and show the result when it comes back. */
 async function listen(file, duration, my) {
   swap(what, "reading the video");
-  if (duration) setEta(expectedSeconds(duration) + 0.004 * duration);  // reading the file takes about 0.4% of its length
+  const limit = INFO.max_minutes * 60;
+  // reading the file takes about 0.4% of its length; the engine works on at most the first `limit` seconds
+  if (duration) setEta(expectedSeconds(Math.min(duration, limit)) + 0.004 * duration);
   let buffer;
   try {
     const bytes = await file.arrayBuffer();
@@ -423,7 +422,8 @@ async function listen(file, duration, my) {
     return;
   }
   if (my !== run) return;
-  const total = Math.min(buffer.duration, duration || Infinity);
+  const whole = Math.min(buffer.duration, duration || Infinity), total = Math.min(whole, limit);
+  if (buffer.duration > total + 1) buffer = firstSeconds(buffer, total);  // the rest of a long video's sound is freed
   const mono = toMono(Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)));
   const worker = new Worker(new URL("./engine/worker.js", import.meta.url), { type: "module" });
   const t0 = performance.now();
@@ -438,7 +438,10 @@ async function listen(file, duration, my) {
     }
     worker.terminate();
     live.worker = null;
-    if (data.type === "done") return revealHere(file, buffer, data.plan, my);
+    if (data.type === "done") {
+      data.plan.cropped_from = whole > total + 1 ? whole : null;
+      return revealHere(file, buffer, data.plan, my);
+    }
     if (data.detail) console.error(data.detail);
     fail(data.message || LOST);
   };
@@ -618,9 +621,6 @@ async function pick(f) {
   if (BROWSER) audio();  // made while the drop or the click is still fresh
   const d = await localDuration(f);
   if (BROWSER && !d) return nudge("This browser can't play that video. MP4 and WebM files work best.");
-  if (d && d > INFO.max_minutes * 60 + 1) {
-    return nudge(`That video is ${mmss(d)} long; Markovinoff takes videos up to ${INFO.max_minutes} minutes.`);
-  }
   begin({ file: f, duration: d });
 }
 
@@ -708,16 +708,16 @@ async function init() {
   note.replaceChildren();
   const line = (text) => { const s = document.createElement("span"); s.textContent = text; note.append(s); return s; };
   if (INFO.youtube) {
-    line(`Videos up to ${INFO.max_minutes} minutes. Everything runs on this computer.`);
+    line(`Videos over ${INFO.max_minutes} minutes are cut to their first ${INFO.max_minutes}. Everything runs on this computer.`);
   } else {
     urlIn.readOnly = true;
     urlIn.placeholder = "Drop a video here";
     urlIn.setAttribute("aria-label", "Choose a video file");
     if (BROWSER) {
-      line(`Videos up to ${INFO.max_minutes} minutes. It all happens in this page: the video never leaves your computer.`);
+      line(`Videos over ${INFO.max_minutes} minutes are cut to their first ${INFO.max_minutes}. It all happens in this page: the video never leaves your computer.`);
       line("YouTube links, and a video file of the result, work when it runs on your own computer, with one command:");
     } else {
-      line(`Videos up to ${INFO.max_minutes} minutes; each one is deleted from this server within an hour.`);
+      line(`Videos over ${INFO.max_minutes} minutes are cut to their first ${INFO.max_minutes}; each one is deleted from this server within an hour.`);
       line("YouTube links work when it runs on your own computer, with one command:");
     }
     const code = document.createElement("code");

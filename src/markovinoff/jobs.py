@@ -26,12 +26,6 @@ YT_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.co
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
-def too_long(seconds: float) -> str:
-    """Why a video over the limit is refused, giving its length as m:ss: in whole minutes, 10:19 reads as 10."""
-    s = round(seconds)
-    return f"That video is {s // 60}:{s % 60:02d} long; Markovinoff takes videos up to {MAX_SECONDS / 60:g} minutes."
-
-
 def youtube_id(url: str) -> str | None:
     """The video id of a YouTube watch, share, shorts or embed link; None for anything else (so the downloader is
     only ever pointed at YouTube, never at an address someone typed)."""
@@ -196,10 +190,8 @@ class Jobs:
                 if job.video_id:
                     job.report("fetch", 0.0)
                     job.src = fetch(job.video_id, job.work, job)
-                job.duration = job.duration or engine.probe(str(job.src))["duration"]
-                if job.duration > MAX_SECONDS + 1:
-                    raise UserError(too_long(job.duration))
-                engine.remix(str(job.src), job.work, job.report)
+                job.duration = min(job.duration or engine.probe(str(job.src))["duration"], MAX_SECONDS)
+                engine.remix(str(job.src), job.work, job.report, limit_s=MAX_SECONDS)
                 job.src.unlink(missing_ok=True)
                 job.state = "done"
             except Canceled:
@@ -228,7 +220,8 @@ class Jobs:
 
 
 def fetch(video_id: str, work: Path, job: Job) -> Path:
-    """Download a YouTube video (at most 720 lines) into work/, reporting progress; refuse long videos up front."""
+    """Download a YouTube video (at most 720 lines) into work/, reporting progress: only its first MAX_SECONDS, the
+    part remix will use."""
     import yt_dlp
 
     def hook(d):
@@ -253,9 +246,9 @@ def fetch(video_id: str, work: Path, job: Job) -> Path:
             if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
                 raise UserError("Live streams can't be used; try a finished video.")
             dur = float(info.get("duration") or 0)
-            if dur > MAX_SECONDS + 1:
-                raise UserError(too_long(dur))
-            job.duration = dur or None
+            job.duration = min(dur, MAX_SECONDS) or None
+            if dur > MAX_SECONDS + 1:  # only the part remix will use, cut by yt-dlp's ffmpeg downloader
+                info.update(section_start=0, section_end=MAX_SECONDS)
             ydl.process_info(info)
     except yt_dlp.utils.DownloadError as e:
         msg = str(e)

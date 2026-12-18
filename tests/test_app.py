@@ -209,10 +209,15 @@ def test_scripts_are_javascript_even_where_the_system_says_text(tmp_path, monkey
             assert kind in ("text/javascript", "application/javascript"), (path, kind)
 
 
-def test_an_upload_over_the_limit_is_refused_with_its_own_length(client, tmp_path, monkeypatch):
+def test_an_upload_over_the_limit_is_made_from_its_beginning(client, tmp_path, monkeypatch):
+    """A video over the length limit is not refused: Markovinoff uses its first MAX_SECONDS, and the plan says how
+    long the original was, so the page can say so."""
     from markovinoff import jobs as jobsmod
-    monkeypatch.setattr(jobsmod, "MAX_SECONDS", 60.0)
-    make_video(tmp_path / "long.mkv", 61.4, fps="10")
+    monkeypatch.setattr(jobsmod, "MAX_SECONDS", 20.0)
+    make_video(tmp_path / "long.mkv", 26.0, fps="10")
     jid = client.post("/api/jobs", files={"file": ("long.mkv", (tmp_path / "long.mkv").read_bytes())}).json()["id"]
     s = wait_done(client, jid)
-    assert s["state"] == "error" and "1:01 long" in s["error"], s
+    assert s["state"] == "done", s
+    plan = client.get(f"/api/jobs/{jid}/plan").json()
+    assert plan["total"] == pytest.approx(20.0, abs=0.15) and plan["cropped_from"] == pytest.approx(26.0, abs=0.15)
+    assert all(seg["src_end"] <= plan["total"] + 1e-9 for seg in plan["segments"])

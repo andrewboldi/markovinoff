@@ -30,6 +30,18 @@ def test_prepare_makes_a_constant_rate_working_copy(tmp_path):
     assert seen and all(stage == "prepare" and 0 <= f <= 1 for stage, f in seen)
 
 
+def test_a_video_over_the_limit_is_cut_to_its_beginning(tmp_path):
+    """A video longer than limit_s is not turned away: its working copy is its first limit_s seconds, picture and
+    sound alike, and remix says how long the original was."""
+    src = tmp_path / "src.mkv"
+    make_video(src, 3.0)
+    vid = engine.prepare(str(src), tmp_path, lambda *a: None, limit_s=1.0)
+    assert sf.info(str(tmp_path / "audio.wav")).duration == pytest.approx(1.0, abs=0.05)
+    assert (tmp_path / "tiny.gray").stat().st_size == pytest.approx(30 * 64 * 36, abs=2 * 64 * 36)
+    assert vid["cropped_from"] == pytest.approx(3.0, abs=0.05)
+    assert engine.prepare(str(src), tmp_path, lambda *a: None, limit_s=10.0)["cropped_from"] is None
+
+
 def test_prepare_keeps_a_portrait_video_upright_and_small(tmp_path):
     src = tmp_path / "src.mkv"
     make_video(src, 1.0, size=(1080, 1920))

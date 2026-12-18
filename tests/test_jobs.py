@@ -90,6 +90,26 @@ def test_the_waiting_label_says_how_many_videos_are_ahead(tmp_path):
     assert job.public()["label"] == "reading the video"
 
 
-def test_a_video_too_long_is_described_by_its_own_length():
-    """Rounded to whole minutes, a 10:19 video was "10 minutes long" and refused for being over 10 minutes."""
-    assert jobs.too_long(619.2) == "That video is 10:19 long; Markovinoff takes videos up to 10 minutes."
+def test_a_long_youtube_video_is_fetched_not_refused(tmp_path, monkeypatch):
+    """A link to a video over the limit is not refused: only its first MAX_SECONDS are downloaded, and the waiting
+    estimate counts only that part."""
+    import yt_dlp
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+        def extract_info(self, url, download=False):
+            return {"duration": 3 * jobs.MAX_SECONDS, "live_status": "not_live"}
+        def process_info(self, info):
+            fetched.append((info.get("section_start"), info.get("section_end")))
+            (tmp_path / "source.mkv").write_bytes(b"video")
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
+    fetched = []
+    job = jobs.Job(tmp_path)
+    assert jobs.fetch("dQw4w9WgXcQ", tmp_path, job) == tmp_path / "source.mkv"
+    assert job.duration == jobs.MAX_SECONDS
+    assert fetched == [(0, jobs.MAX_SECONDS)], "only the part that will be used is downloaded"

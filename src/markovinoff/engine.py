@@ -92,23 +92,26 @@ def _run_ffmpeg(args: list, duration: float, report: Report, stage: str) -> None
         raise RuntimeError(f"ffmpeg failed: {err.strip()[-500:]}")
 
 
-def prepare(src: str, work: Path, report: Report) -> dict:
+def prepare(src: str, work: Path, report: Report, limit_s: float | None = None) -> dict:
     """The working copy: video.mp4 (constant frame rate, short GOP, no sound), audio.wav (48 kHz stereo) and
-    tiny.gray (64x36 gray frames at the same rate)."""
+    tiny.gray (64x36 gray frames at the same rate), of the first limit_s seconds if the video is longer. cropped_from
+    is then the original's length, else None."""
     info = probe(src)
     if not info["audio"]:
         raise UserError("This video has no sound to work with.")
+    crop = limit_s is not None and info["duration"] > limit_s + 1
+    span = limit_s if crop else info["duration"]
     R = working_fps(info["fps"])
     fc = (f"[0:v]fps={R},scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease:"
           f"force_divisible_by=2,format=yuv420p,split=2[v][s];[s]scale={VW}:{VH}:flags=area,format=gray[t]")
-    _run_ffmpeg(["-i", str(src), "-filter_complex", fc,
+    _run_ffmpeg([*(["-t", f"{limit_s:.3f}"] if crop else []), "-i", str(src), "-filter_complex", fc,
                  "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-g", str(R),
                  "-bf", "0", str(work / "video.mp4"),
                  "-map", "[t]", "-f", "rawvideo", str(work / "tiny.gray"),
                  "-map", "0:a:0", "-vn", "-ac", "2", "-ar", str(SR_OUT), "-c:a", "pcm_s16le", str(work / "audio.wav")],
-                info["duration"], report, "prepare")
+                span, report, "prepare")
     out = probe(str(work / "video.mp4"))
-    return {"fps": R, "w": out["w"], "h": out["h"]}
+    return {"fps": R, "w": out["w"], "h": out["h"], "cropped_from": info["duration"] if crop else None}
 
 
 # ---------------------------------------------------------------- features
@@ -476,11 +479,11 @@ def render_video(work: Path, plan: list[tuple[int, int]], fps: int, w: int, h: i
 
 
 def remix(src: str, work: Path, report: Report = lambda stage, frac: None, target_s: float | None = None,
-          jump_every_s: float = 30.0, n_seeds: int = 120) -> dict:
+          jump_every_s: float = 30.0, n_seeds: int = 120, limit_s: float | None = None) -> dict:
     """The whole recipe: src -> work/result.mp4, plus the band's plan (also saved as work/plan.json). The walk
     aims at 1.2 times the original's length unless told otherwise: room for a jump back even in a short clip."""
     work = Path(work)
-    vid = prepare(src, work, report)
+    vid = prepare(src, work, report, limit_s)
     report("prepare", 1.0)
     feat = features(work, report)
     total = feat["total"]
@@ -496,6 +499,7 @@ def remix(src: str, work: Path, report: Report = lambda stage, frac: None, targe
     plan = frame_plan(segs, Fraction(vid["fps"]))
     render_video(work, plan, vid["fps"], vid["w"], vid["h"], report)
     band = band_plan(plan, log, vid["fps"], total)
+    band["cropped_from"] = vid["cropped_from"]
     (work / "plan.json").write_text(json.dumps(band))
     for name in ("video.mp4", "tiny.gray", "audio.wav", "result.wav"):
         (work / name).unlink(missing_ok=True)
