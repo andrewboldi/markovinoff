@@ -5,6 +5,7 @@
 import { COMMAND, MODE } from "./config.js";
 import { toMono } from "./engine/dsp.js";
 import { expectedSeconds } from "./engine/engine.js";
+import { follow } from "./ease.js";
 import { Player } from "./player.js";
 
 const BROWSER = MODE === "browser";
@@ -95,9 +96,8 @@ function indicatorTick(now) {
   const dt = ind.last ? Math.min(0.1, (now - ind.last) / 1000) : 0;
   ind.last = now;
   const elapsed = (now - ind.t0) / 1000;
-  if (ind.eta != null) {  // count down between reports, and ease toward each new one
-    const left = Math.max(0, ind.eta - (now - ind.etaAt) / 1000);
-    ind.shown = ind.shown == null ? left : ind.shown + (left - ind.shown) * (1 - Math.exp(-dt / 1.2));
+  if (ind.eta != null) {  // count down between reports, and follow each new one down (ease.js)
+    ind.shown = follow(ind.shown, Math.max(0, ind.eta - (now - ind.etaAt) / 1000), dt);
   }
   const target = ind.done ? 1
     : ind.shown != null ? Math.min(0.97, elapsed / (elapsed + ind.shown + 1))
